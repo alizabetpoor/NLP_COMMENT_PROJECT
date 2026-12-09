@@ -110,6 +110,95 @@ class CrawlerCase(unittest.TestCase):
 
 
 class DiscoveryTests(CrawlerCase):
+    def test_category_direct_links_and_imdb_metadata(self):
+        html = '''<div class="item_def_loop">
+          <div class="cover"><div class="inner_cover"><a title="Only Murders" href="/serie/only-murders-in-the-building/"><img></a></div></div>
+          <div class="meta_loop"><div class="title_h"><h2><a href="/serie/only-murders-in-the-building/">Only Murders</a></h2></div>
+            <a class="imdb_rate_logo" href="https://www.imdb.com/title/tt12851524">IMDb</a>
+            <a href="/actor/selena-gomez/">Actor</a><a href="/series-genre/drama/">Genre</a>
+            <a href="/country/us/">Country</a><a href="https://dl.example/trailer.mp4">Trailer</a>
+            <div class="read_more"><a href="/serie/only-murders-in-the-building/">Continue</a></div>
+          </div></div>'''
+        self.assertEqual(extract_entries(html, SITE, self.cfg), [{
+            "title": "Only Murders", "imdb_id": "tt12851524",
+            "lookup_url": SITE + "serie/only-murders-in-the-building/"}])
+
+    def test_custom_list_direct_cover_link_and_plain_heading(self):
+        html = '''<div class="loop_item_list"><div class="cover">
+          <a title="Shawshank 1994" href="/the-shawshank-redemption-1994/"></a></div>
+          <div class="meta_loop_list"><h2>The Shawshank Redemption</h2>
+          <a class="imdb_rate_logo" href="https://www.imdb.com/title/tt0111161">IMDb</a>
+          <a href="/director/frank-darabont/">Director</a></div></div>'''
+        entries = extract_entries(html, SITE, self.cfg)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["lookup_url"], SITE + "the-shawshank-redemption-1994/")
+        self.assertEqual(entries[0]["imdb_id"], "tt0111161")
+        self.assertEqual(entries[0]["title"], "Shawshank 1994")
+
+    def test_direct_links_work_without_imdb_and_use_heading_fallback(self):
+        html = ''.join(f'<div class="loop_item_list"><div class="cover"><a href="/movie-{i}/"></a></div>'
+                       f'<div class="meta_loop_list"><h2>Movie {i}</h2></div></div>' for i in range(2))
+        entries = extract_entries(html, SITE, self.cfg)
+        self.assertEqual(len(entries), 2)
+        self.assertEqual([entry["imdb_id"] for entry in entries], ["", ""])
+        self.assertEqual(entries[1]["title"], "Movie 1")
+
+    def test_direct_candidates_reject_external_and_navigation_destinations(self):
+        links = ["https://evil.test/movie/", "https://imdb.com/title/tt1/", "/actor/person/", "/country/us/",
+                 "/series-genre/drama/", "/category/drama/", "/list/123/", "/wp-content/poster.jpg", "/?findmovie=bad"]
+        html = '<div class="item_def_loop"><div class="cover">' + ''.join(f'<a href="{url}">Title</a>' for url in links) + '</div></div>'
+        self.assertEqual(extract_entries(html, SITE, self.cfg), [])
+
+    def test_direct_entry_keeps_imdb_id_through_resolution(self):
+        self.cfg.DISCOVERY_SOURCE_URLS = [SITE + "category/drama/"]
+        html = '<div class="item_def_loop"><div class="cover"><a href="/movie/">Movie</a></div><a href="https://www.imdb.com/title/tt123/">IMDb</a></div>'
+        client = ScriptClient([response(self.cfg.DISCOVERY_SOURCE_URLS[0], html), response(SITE + "movie/", page())])
+        jobs, failures = discover(client, self.cfg)
+        self.assertFalse(failures)
+        self.assertEqual(jobs[0].imdb_id, "tt123")
+        self.assertEqual([call[1] for call in client.calls], [self.cfg.DISCOVERY_SOURCE_URLS[0], SITE + "movie/"])
+
+    def test_direct_pages_without_imdb_do_not_share_fingerprint(self):
+        self.cfg.DISCOVERY_SOURCE_URLS = [SITE + "category/drama/"]
+        def direct(i):
+            return f'<div class="item_def_loop"><div class="cover"><a href="/movie-{i}/">Movie</a></div></div>'
+        first = direct(1) + '<a class="page-numbers" href="/category/drama/page/2/">Next</a>'
+        second = direct(2) + '<a class="page-numbers" href="/category/drama/page/3/">Next</a>'
+        client = ScriptClient([response(self.cfg.DISCOVERY_SOURCE_URLS[0], first), response(SITE + "movie-1/", page()),
+                               response(SITE + "category/drama/page/2/", second), response(SITE + "movie-2/", page()),
+                               response(SITE + "category/drama/page/3/", second)])
+        jobs, failures = discover(client, self.cfg)
+        self.assertFalse(failures)
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(len(client.calls), 5)
+
+    def test_lookup_and_direct_layouts_deduplicate_across_sources(self):
+        self.cfg.DISCOVERY_SOURCE_URLS = [SITE + 'top/', SITE + 'category/drama/']
+        direct = '<div class="item_def_loop"><div class="cover"><a href="/movie/">Movie</a></div><a href="https://www.imdb.com/title/tt1/">IMDb</a></div>'
+        client = ScriptClient([response(SITE + 'top/', listing(['tt1'])), response(SITE + 'movie/', page()),
+                               response(SITE + 'category/drama/', direct)])
+        jobs, failures = discover(client, self.cfg)
+        self.assertFalse(failures)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(len(client.calls), 3)
+
+    def test_percent_encoded_category_pagination_matches_decoded_path(self):
+        source = SITE + 'category/%d9%85%db%8c%d9%86%db%8c/'
+        upper = SITE + 'category/%D9%85%DB%8C%D9%86%DB%8C/'
+        html = f'<a class="page-numbers" href="{upper}page/2/">2</a><a class="page-numbers" href="/category/other/page/2/">Wrong</a>'
+        self.assertEqual(pagination_links(html, upper, source, self.cfg), [upper + 'page/2/'])
+
+    def test_equivalent_encoding_does_not_visit_first_page_twice(self):
+        source = SITE + 'category/%d9%85%db%8c%d9%86%db%8c/'
+        upper = SITE + 'category/%D9%85%DB%8C%D9%86%DB%8C/'
+        self.cfg.DISCOVERY_SOURCE_URLS = [source]
+        html = listing(['tt1']) + f'<a class="page-numbers" href="{upper}">1</a>'
+        client = ScriptClient([response(upper, html), response(SITE + 'movie/', page())])
+        jobs, failures = discover(client, self.cfg)
+        self.assertEqual(len(jobs), 1)
+        self.assertFalse(failures)
+        self.assertEqual(len(client.calls), 2)
+
     def test_extract_deduplicates_anchors_and_ignores_external_links(self):
         entries = extract_entries(listing(["tt0903747", "tt12345"]), SITE, self.cfg)
         self.assertEqual([e["imdb_id"] for e in entries], ["tt0903747", "tt12345"])

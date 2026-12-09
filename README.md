@@ -61,18 +61,21 @@ CRAWL_MODE = "both"       # Discover and combine with urls.txt
 
 Keep one authorized URL per line in `urls.txt`. Blank lines and lines beginning with `#` are ignored. Direct manual URLs remain supported; unresolved aliases are checked through normal redirects and canonical metadata. Non-site URLs are rejected.
 
-Discovery initially reads:
+Discovery reads these configured sources:
 
 - https://digimoviez.com/top-250-movies/
 - https://digimoviez.com/top-250-tv-series/
+- Mini-series category (`/category/مینی-سریال/`)
+- Most-viewed series category (`/category/پربازدیدترین-سریال-ها/`)
+- https://digimoviez.com/list/25573/
 
-It extracts `.loop_item_list a[href*="findmovie="]`, deduplicates anchors/IMDb IDs, follows ordinary HTTP redirects, and checks canonical/OG URL metadata. Every redirect destination must belong to `ALLOWED_HOSTS`. Unresolved lookups and unexpected pages are logged and do not become comment sources. No JavaScript redirect guessing or access-control bypass is implemented.
+Discovery supports `.loop_item_list` (top-250 and custom lists) and `.item_def_loop` (category archives). It extracts both `?findmovie=tt...` lookup URLs and direct movie/series URLs from cover, title, and read-more anchors. It deduplicates anchors, IMDb IDs when available, and canonical URLs, follows ordinary HTTP redirects, and checks canonical/OG URL metadata. External IMDb title links supply optional ID metadata only; they are never requested. Actor, director, genre, country, archive, and unrelated links are excluded. Entries without an IMDb ID remain supported and are deduplicated by URL. The discovery metadata field `lookup_url` holds the submitted entry URL, which can be a direct URL as well as an IMDb lookup. Every redirect destination must belong to `ALLOWED_HOSTS`. Unresolved lookups and unexpected pages are logged and do not become comment sources. No JavaScript redirect guessing or access-control bypass is implemented.
 
-Read-only inspection on 2026-12-08 found 250 unique lookup URLs in each source's initial HTML, without standard pagination links or listing load-more controls. A representative `tt0903747` lookup resolved normally to `/serie/breaking-bad-1/`.
+Read-only inspection on 2026-12-08 found 250 unique lookup URLs in each top-250 source's initial HTML, without standard pagination links or listing load-more controls. A representative `tt0903747` lookup resolved normally to `/serie/breaking-bad-1/`. The category layouts returned 10 title entries each on their first page; the custom list returned 50. All three expose standard `/page/N/` links. A read-only second-page check on the mini-series category returned 10 different entries.
 
-To add a listing, append its URL to `DISCOVERY_SOURCE_URLS`. Standard next/numeric pagination is supported through `DISCOVERY_NEXT_SELECTOR`, same-listing path/query checks, visited URLs, repeated-entry fingerprints, and `DISCOVERY_MAX_PAGES_PER_SOURCE`. `/page/N/` and `page`/`paged` query pagination are configurable. Unrelated paths and changed non-pagination query filters are not followed. Unverified listing AJAX mechanisms are not invented: inspect a new source and add a verified adapter before relying on such a source.
+To add a listing with either supported layout, append its URL to `DISCOVERY_SOURCE_URLS`; no per-source code change is needed. Use `DISCOVERY_ENTRY_SELECTOR`, `DISCOVERY_LINK_SELECTOR`, `DISCOVERY_TITLE_SELECTOR`, and `DISCOVERY_IMDB_LINK_SELECTOR` to adjust extraction for other templates. `DISCOVERY_EXCLUDED_PATH_PREFIXES` controls navigation-link exclusions. Standard next/numeric pagination is supported through `DISCOVERY_NEXT_SELECTOR`, same-listing path/query checks, visited URLs, repeated-entry fingerprints, and `DISCOVERY_MAX_PAGES_PER_SOURCE`. `/page/N/` and `page`/`paged` query pagination are configurable. Decoded Persian paths are compared so uppercase/lowercase percent escapes and literal Persian spelling identify the same listing. Visited-page identities also normalize query order. Unrelated paths and changed non-pagination query filters are not followed. Unverified listing AJAX mechanisms are not invented: inspect a new source and add a verified adapter before relying on such a source.
 
-Lookup resolution is a paced preparation phase before comment workers start. Hundreds of lookups can take several minutes; listing and failure progress is logged.
+Entry URL resolution is a paced preparation phase before comment workers start. Hundreds of lookups can take several minutes; listing and failure progress is logged.
 
 ### Concurrency and limits
 

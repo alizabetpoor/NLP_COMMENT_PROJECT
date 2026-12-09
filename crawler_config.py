@@ -10,10 +10,33 @@ ALLOWED_HOSTS = ("digimoviez.com", "www.digimoviez.com")
 DISCOVERY_SOURCE_URLS = [
     SITE_URL + "top-250-movies/",
     SITE_URL + "top-250-tv-series/",
+    SITE_URL + "category/%d9%85%db%8c%d9%86%db%8c-%d8%b3%d8%b1%db%8c%d8%a7%d9%84/",
+    SITE_URL
+    + "category/%d9%be%d8%b1%d8%a8%d8%a7%d8%b2%d8%af%db%8c%d8%af%d8%aa%d8%b1%db%8c%d9%86-%d8%b3%d8%b1%db%8c%d8%a7%d9%84-%d9%87%d8%a7/",
+    SITE_URL + "list/25573/",
 ]
 DISCOVERY_MAX_PAGES_PER_SOURCE = None
-DISCOVERY_ENTRY_SELECTOR = ".loop_item_list"
-DISCOVERY_LINK_SELECTOR = 'a[href*="findmovie="]'
+DISCOVERY_ENTRY_SELECTOR = ".loop_item_list, .item_def_loop"
+# Scope direct links to title/cover/read-more areas, excluding cast and genres.
+DISCOVERY_LINK_SELECTOR = (
+    'a[href*="findmovie="], .cover a[href], .title_h h2 a[href], '
+    ".meta_loop_list h2 a[href], .read_more a[href]"
+)
+DISCOVERY_TITLE_SELECTOR = "h2"
+DISCOVERY_IMDB_LINK_SELECTOR = 'a[href*="imdb.com/title/"]'
+IMDB_METADATA_HOSTS = ("imdb.com", "www.imdb.com")  # Metadata only; never requested.
+DISCOVERY_EXCLUDED_PATH_PREFIXES = (
+    "/actor/",
+    "/director/",
+    "/genre/",
+    "/series-genre/",
+    "/country/",
+    "/category/",
+    "/list/",
+    "/tag/",
+    "/wp-admin/",
+    "/wp-content/",
+)
 DISCOVERY_NEXT_SELECTOR = (
     'a[rel~="next"], .pagination a, .wp-pagenavi a, a.page-numbers'
 )
